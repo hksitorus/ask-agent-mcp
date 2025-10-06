@@ -475,13 +475,18 @@ export class ClaudeCodeServer {
         }
 
         // Build CLI arguments based on the tool type
-        // Note: Codex and Gemini CLI might have different argument formats
-        // Adjust these as needed based on actual CLI specifications
+        let spawnCwd = effectiveCwd;
+
         if (toolName === 'claude_code') {
           cliArgs = ['--dangerously-skip-permissions', '-p', prompt];
+        } else if (toolName === 'codex_cli') {
+          cliArgs = ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-C', effectiveCwd, prompt];
+        } else if (toolName === 'gemini_cli') {
+          // Gemini CLI format: cd "workFolder" && gemini --yolo "prompt"
+          // We'll use shell execution for this
+          cliArgs = ['--yolo', prompt];
+          // CWD will be set via spawn options
         } else {
-          // Assuming codex and gemini use similar argument structure
-          // Modify this based on actual CLI requirements
           cliArgs = ['-p', prompt];
         }
 
@@ -490,7 +495,7 @@ export class ClaudeCodeServer {
         const { stdout, stderr } = await spawnAsync(
           cliPath,
           cliArgs,
-          { timeout: executionTimeoutMs, cwd: effectiveCwd }
+          { timeout: executionTimeoutMs, cwd: spawnCwd }
         );
 
         debugLog(`[Debug] ${cliType} CLI stdout:`, stdout.trim());
