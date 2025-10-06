@@ -2,7 +2,7 @@
 
 <img src="assets/claude_code_mcp_logo.png" alt="Claude Code MCP Logo">
 
-[![npm package](https://img.shields.io/npm/v/@steipete/claude-code-mcp)](https://www.npmjs.com/package/@steipete/claude-code-mcp)
+[![npm package](https://img.shields.io/npm/v/ask-agent-mcp)](https://www.npmjs.com/package/ask-agent-mcp)
 [![View changelog](https://img.shields.io/badge/Explore%20Changelog-brightgreen)](/CHANGELOG.md)
 
 An MCP (Model Context Protocol) server that allows running Claude Code in one-shot mode with permissions bypassed automatically.
@@ -43,17 +43,21 @@ This MCP server provides one tool that can be used by LLMs to interact with Clau
   - Using custom Claude CLI wrappers
   - Testing with mocked binaries
   - Running multiple Claude CLI versions side by side
-  
+
   Supported formats:
   - Simple name: `CLAUDE_CLI_NAME=claude-custom` or `CLAUDE_CLI_NAME=claude-v2`
   - Absolute path: `CLAUDE_CLI_NAME=/path/to/custom/claude`
-  
+
   Relative paths (e.g., `./claude` or `../claude`) are not allowed and will throw an error.
-  
+
   When set to a simple name, the server will look for the specified binary in:
   1. The system PATH (instead of the default `claude` command)
-  
+
   Note: The local user installation path (`~/.claude/local/claude`) will still be checked but only for the default `claude` binary.
+
+- `CODEX_CLI_NAME`: Override the Codex CLI binary name or provide an absolute path (default: `codex`). Supports the same formats as `CLAUDE_CLI_NAME`.
+
+- `GEMINI_CLI_NAME`: Override the Gemini CLI binary name or provide an absolute path (default: `gemini`). Supports the same formats as `CLAUDE_CLI_NAME`.
 
 - `MCP_CLAUDE_DEBUG`: Enable debug logging (set to `true` for verbose output)
 
@@ -61,24 +65,62 @@ This MCP server provides one tool that can be used by LLMs to interact with Clau
 
 The recommended way to use this server is by installing it by using `npx`.
 
+### Enable All Tools (Default)
+
 ```json
-    "claude-code-mcp": {
+    "ask-agent-mcp": {
       "command": "npx",
       "args": [
         "-y",
-        "@steipete/claude-code-mcp@latest"
+        "ask-agent-mcp@latest"
       ]
     },
 ```
 
-To use a custom Claude CLI binary name, you can specify the environment variable:
+### Enable Specific Tools Only
 
+You can use CLI flags to enable only specific tools. If no flags are provided, all tools are enabled by default.
+
+**Enable only Claude Code:**
 ```json
-    "claude-code-mcp": {
+    "ask-agent-mcp": {
       "command": "npx",
       "args": [
         "-y",
-        "@steipete/claude-code-mcp@latest"
+        "ask-agent-mcp@latest",
+        "--claude_code"
+      ]
+    },
+```
+
+**Enable Claude Code and Codex:**
+```json
+    "ask-agent-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "ask-agent-mcp@latest",
+        "--claude_code",
+        "--codex_cli"
+      ]
+    },
+```
+
+**Available flags:**
+- `--claude_code` - Enable Claude Code tool
+- `--codex_cli` - Enable Codex CLI tool
+- `--gemini_cli` - Enable Gemini CLI tool
+
+### Custom CLI Binary Names
+
+To use a custom CLI binary name, you can specify the environment variable:
+
+```json
+    "ask-agent-mcp": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "ask-agent-mcp@latest"
       ],
       "env": {
         "CLAUDE_CLI_NAME": "claude-custom"
@@ -87,6 +129,8 @@ To use a custom Claude CLI binary name, you can specify the environment variable
 ```
 
 ## Important First-Time Setup: Accepting Permissions
+
+### For Claude Code
 
 **Before the MCP server can successfully use the `claude_code` tool, you must first run the Claude CLI manually once with the `--dangerously-skip-permissions` flag, login and accept the terms.**
 
@@ -102,6 +146,10 @@ claude --dangerously-skip-permissions
 Follow the prompts to accept. Once this is done, the MCP server will be able to use the flag non-interactively.
 
 macOS might ask for all kind of folder permissions the first time the tool runs and the first run then fails. Subsequent runs will work.
+
+### For Codex and Gemini
+
+Ensure the respective CLI tools are installed and accessible in your PATH, or configure their paths using the `CODEX_CLI_NAME` or `GEMINI_CLI_NAME` environment variables.
 
 ## Connecting to Your MCP Client
 
@@ -131,7 +179,7 @@ Create this file if it doesn't exist. Add or update the configuration for `claud
 
 ## Tools Provided
 
-This server exposes one primary tool:
+This server exposes three primary tools:
 
 ### `claude_code`
 
@@ -139,15 +187,53 @@ Executes a prompt directly using the Claude Code CLI with `--dangerously-skip-pe
 
 **Arguments:**
 - `prompt` (string, required): The prompt to send to Claude Code.
-- `options` (object, optional):
-  - `tools` (array of strings, optional): Specific Claude tools to enable (e.g., `Bash`, `Read`, `Write`). Common tools are enabled by default.
+- `workFolder` (string, optional): The working directory for execution. Must be an absolute path.
 
 **Example MCP Request:**
 ```json
 {
-  "toolName": "claude_code:claude_code",
+  "toolName": "claude_code",
   "arguments": {
-    "prompt": "Refactor the function foo in main.py to be async."
+    "prompt": "Refactor the function foo in main.py to be async.",
+    "workFolder": "/path/to/project"
+  }
+}
+```
+
+### `codex_cli`
+
+Executes a prompt using OpenAI's Codex CLI.
+
+**Arguments:**
+- `prompt` (string, required): The prompt to send to Codex.
+- `workFolder` (string, optional): The working directory for execution. Must be an absolute path.
+
+**Example MCP Request:**
+```json
+{
+  "toolName": "codex_cli",
+  "arguments": {
+    "prompt": "Generate a Python function to parse CSV data.",
+    "workFolder": "/path/to/project"
+  }
+}
+```
+
+### `gemini_cli`
+
+Executes a prompt using Google's Gemini CLI.
+
+**Arguments:**
+- `prompt` (string, required): The prompt to send to Gemini.
+- `workFolder` (string, optional): The working directory for execution. Must be an absolute path.
+
+**Example MCP Request:**
+```json
+{
+  "toolName": "gemini_cli",
+  "arguments": {
+    "prompt": "Analyze this codebase for potential bugs.",
+    "workFolder": "/path/to/project"
   }
 }
 ```
@@ -265,8 +351,12 @@ For detailed testing documentation, see our [E2E Testing Guide](./docs/e2e-testi
 
 The server's behavior can be customized using these environment variables:
 
-- `CLAUDE_CLI_PATH`: Absolute path to the Claude CLI executable.
+- `CLAUDE_CLI_NAME`: Override the Claude CLI binary name or absolute path.
   - Default: Checks `~/.claude/local/claude`, then falls back to `claude` (expecting it in PATH).
+- `CODEX_CLI_NAME`: Override the Codex CLI binary name or absolute path.
+  - Default: `codex` (expecting it in PATH).
+- `GEMINI_CLI_NAME`: Override the Gemini CLI binary name or absolute path.
+  - Default: `gemini` (expecting it in PATH).
 - `MCP_CLAUDE_DEBUG`: Set to `true` for verbose debug logging from this MCP server. Default: `false`.
 
 These can be set in your shell environment or within the `env` block of your `mcp.json` server configuration (though the `env` block in `mcp.json` examples was removed for simplicity, it's still a valid way to set them for the server process if needed).
@@ -275,7 +365,7 @@ These can be set in your shell environment or within the `env` block of your `mc
 
 Contributions are welcome! Please refer to the [Local Installation & Development Setup Guide](./docs/local_install.md) for details on setting up your environment.
 
-Submit issues and pull requests to the [GitHub repository](https://github.com/steipete/claude-code-mcp).
+Submit issues and pull requests to the [GitHub repository](https://github.com/hksitorus/ask-agent-mcp).
 
 ## License
 

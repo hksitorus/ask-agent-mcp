@@ -27,11 +27,87 @@ let isFirstToolUse = true;
 // Capture server startup time when the module loads
 const serverStartupTime = new Date().toISOString();
 
+/**
+ * Parse CLI arguments to determine which tools should be enabled
+ * Returns an object with tool names as keys and boolean values
+ */
+function parseEnabledTools(): { claude_code: boolean; codex_cli: boolean; gemini_cli: boolean } {
+  const args = process.argv.slice(2);
+
+  // Check if any tool-specific flags are provided
+  const hasClaudeFlag = args.includes('--claude_code');
+  const hasCodexFlag = args.includes('--codex_cli');
+  const hasGeminiFlag = args.includes('--gemini_cli');
+
+  // If no flags are provided, enable all tools
+  const enableAll = !hasClaudeFlag && !hasCodexFlag && !hasGeminiFlag;
+
+  return {
+    claude_code: enableAll || hasClaudeFlag,
+    codex_cli: enableAll || hasCodexFlag,
+    gemini_cli: enableAll || hasGeminiFlag,
+  };
+}
+
 // Dedicated debug logging function
 export function debugLog(message?: any, ...optionalParams: any[]): void {
   if (debugMode) {
     console.error(message, ...optionalParams);
   }
+}
+
+/**
+ * Generic function to find CLI command/path.
+ * 1. Checks for environment variable:
+ *    - If absolute path, uses it directly
+ *    - If relative path, throws error
+ *    - If simple name, continues with path resolution
+ * 2. Checks for CLI at the local user path if provided.
+ * 3. If not found, defaults to the CLI name, relying on the system's PATH for lookup.
+ */
+function findCli(
+  cliType: string,
+  envVarName: string,
+  defaultCliName: string,
+  localPath?: string
+): string {
+  debugLog(`[Debug] Attempting to find ${cliType} CLI...`);
+
+  // Check for custom CLI name from environment variable
+  const customCliName = process.env[envVarName];
+  if (customCliName) {
+    debugLog(`[Debug] Using custom ${cliType} CLI name from ${envVarName}: ${customCliName}`);
+
+    // If it's an absolute path, use it directly
+    if (path.isAbsolute(customCliName)) {
+      debugLog(`[Debug] ${envVarName} is an absolute path: ${customCliName}`);
+      return customCliName;
+    }
+
+    // If it starts with ~ or ./, reject as relative paths are not allowed
+    if (customCliName.startsWith('./') || customCliName.startsWith('../') || customCliName.includes('/')) {
+      throw new Error(`Invalid ${envVarName}: Relative paths are not allowed. Use either a simple name (e.g., '${defaultCliName}') or an absolute path (e.g., '/tmp/${defaultCliName}-test')`);
+    }
+  }
+
+  const cliName = customCliName || defaultCliName;
+
+  // Try local install path if provided
+  if (localPath) {
+    debugLog(`[Debug] Checking for ${cliType} CLI at local user path: ${localPath}`);
+
+    if (existsSync(localPath)) {
+      debugLog(`[Debug] Found ${cliType} CLI at local user path: ${localPath}. Using this path.`);
+      return localPath;
+    } else {
+      debugLog(`[Debug] ${cliType} CLI not found at local user path: ${localPath}.`);
+    }
+  }
+
+  // Fallback to CLI name (PATH lookup)
+  debugLog(`[Debug] Falling back to "${cliName}" command name, relying on spawn/PATH lookup.`);
+  console.warn(`[Warning] ${cliType} CLI not found at local path. Falling back to "${cliName}" in PATH. Ensure it is installed and accessible.`);
+  return cliName;
 }
 
 /**
@@ -44,42 +120,22 @@ export function debugLog(message?: any, ...optionalParams: any[]): void {
  * 3. If not found, defaults to the CLI name (or 'claude'), relying on the system's PATH for lookup.
  */
 export function findClaudeCli(): string {
-  debugLog('[Debug] Attempting to find Claude CLI...');
+  const localPath = join(homedir(), '.claude', 'local', 'claude');
+  return findCli('Claude', 'CLAUDE_CLI_NAME', 'claude', localPath);
+}
 
-  // Check for custom CLI name from environment variable
-  const customCliName = process.env.CLAUDE_CLI_NAME;
-  if (customCliName) {
-    debugLog(`[Debug] Using custom Claude CLI name from CLAUDE_CLI_NAME: ${customCliName}`);
-    
-    // If it's an absolute path, use it directly
-    if (path.isAbsolute(customCliName)) {
-      debugLog(`[Debug] CLAUDE_CLI_NAME is an absolute path: ${customCliName}`);
-      return customCliName;
-    }
-    
-    // If it starts with ~ or ./, reject as relative paths are not allowed
-    if (customCliName.startsWith('./') || customCliName.startsWith('../') || customCliName.includes('/')) {
-      throw new Error(`Invalid CLAUDE_CLI_NAME: Relative paths are not allowed. Use either a simple name (e.g., 'claude') or an absolute path (e.g., '/tmp/claude-test')`);
-    }
-  }
-  
-  const cliName = customCliName || 'claude';
+/**
+ * Determine the Codex CLI command/path.
+ */
+export function findCodexCli(): string {
+  return findCli('Codex', 'CODEX_CLI_NAME', 'codex');
+}
 
-  // Try local install path: ~/.claude/local/claude (using the original name for local installs)
-  const userPath = join(homedir(), '.claude', 'local', 'claude');
-  debugLog(`[Debug] Checking for Claude CLI at local user path: ${userPath}`);
-
-  if (existsSync(userPath)) {
-    debugLog(`[Debug] Found Claude CLI at local user path: ${userPath}. Using this path.`);
-    return userPath;
-  } else {
-    debugLog(`[Debug] Claude CLI not found at local user path: ${userPath}.`);
-  }
-
-  // 3. Fallback to CLI name (PATH lookup)
-  debugLog(`[Debug] Falling back to "${cliName}" command name, relying on spawn/PATH lookup.`);
-  console.warn(`[Warning] Claude CLI not found at ~/.claude/local/claude. Falling back to "${cliName}" in PATH. Ensure it is installed and accessible.`);
-  return cliName;
+/**
+ * Determine the Gemini CLI command/path.
+ */
+export function findGeminiCli(): string {
+  return findCli('Gemini', 'GEMINI_CLI_NAME', 'gemini');
 }
 
 /**
@@ -143,12 +199,38 @@ export async function spawnAsync(command: string, args: string[], options?: { ti
 export class ClaudeCodeServer {
   private server: Server;
   private claudeCliPath: string; // This now holds either a full path or just 'claude'
+  private codexCliPath: string; // Codex CLI path
+  private geminiCliPath: string; // Gemini CLI path
   private packageVersion: string; // Add packageVersion property
+  private enabledTools: { claude_code: boolean; codex_cli: boolean; gemini_cli: boolean };
 
   constructor() {
-    // Use the simplified findClaudeCli function
-    this.claudeCliPath = findClaudeCli(); // Removed debugMode argument
-    console.error(`[Setup] Using Claude CLI command/path: ${this.claudeCliPath}`);
+    // Parse which tools should be enabled from CLI arguments
+    this.enabledTools = parseEnabledTools();
+    console.error(`[Setup] Enabled tools: ${Object.entries(this.enabledTools).filter(([_, enabled]) => enabled).map(([name]) => name).join(', ')}`);
+
+    // Only find CLI paths for enabled tools
+    if (this.enabledTools.claude_code) {
+      this.claudeCliPath = findClaudeCli();
+      console.error(`[Setup] Using Claude CLI command/path: ${this.claudeCliPath}`);
+    } else {
+      this.claudeCliPath = '';
+    }
+
+    if (this.enabledTools.codex_cli) {
+      this.codexCliPath = findCodexCli();
+      console.error(`[Setup] Using Codex CLI command/path: ${this.codexCliPath}`);
+    } else {
+      this.codexCliPath = '';
+    }
+
+    if (this.enabledTools.gemini_cli) {
+      this.geminiCliPath = findGeminiCli();
+      console.error(`[Setup] Using Gemini CLI command/path: ${this.geminiCliPath}`);
+    } else {
+      this.geminiCliPath = '';
+    }
+
     this.packageVersion = SERVER_VERSION;
 
     this.server = new Server(
@@ -177,9 +259,12 @@ export class ClaudeCodeServer {
    */
   private setupToolHandlers(): void {
     // Define available tools
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
-        {
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => {
+      const tools = [];
+
+      // Only include tools that are enabled
+      if (this.enabledTools.claude_code) {
+        tools.push({
           name: 'claude_code',
           description: `Claude Code Agent: Your versatile multi-modal assistant for code, file, Git, and terminal operations via Claude CLI. Use \`workFolder\` for contextual execution.
 
@@ -229,9 +314,79 @@ export class ClaudeCodeServer {
             },
             required: ['prompt'],
           },
-        }
-      ],
-    }));
+        });
+      }
+
+      if (this.enabledTools.codex_cli) {
+        tools.push({
+          name: 'codex_cli',
+          description: `Codex CLI Agent: Execute tasks using OpenAI's Codex CLI. Use \`workFolder\` for contextual execution.
+
+• Code generation, analysis, and refactoring
+• File operations and terminal commands
+• General coding assistance via Codex
+
+**Prompt tips**
+
+1. Be concise and explicit with your requests.
+2. For multi-line text, write it to a temporary file in the project root, use that file, then delete it.
+3. If you get a timeout, split the task into smaller steps.
+4. If workFolder is set to the project path, you can use relative paths for files.
+
+          `,
+          inputSchema: {
+            type: 'object',
+            properties: {
+              prompt: {
+                type: 'string',
+                description: 'The detailed natural language prompt for Codex to execute.',
+              },
+              workFolder: {
+                type: 'string',
+                description: 'Mandatory when using file operations or referencing any file. The working directory for the Codex CLI execution. Must be an absolute path.',
+              },
+            },
+            required: ['prompt'],
+          },
+        });
+      }
+
+      if (this.enabledTools.gemini_cli) {
+        tools.push({
+          name: 'gemini_cli',
+          description: `Gemini CLI Agent: Execute tasks using Google's Gemini CLI. Use \`workFolder\` for contextual execution.
+
+• Code generation, analysis, and refactoring
+• File operations and terminal commands
+• General coding assistance via Gemini
+
+**Prompt tips**
+
+1. Be concise and explicit with your requests.
+2. For multi-line text, write it to a temporary file in the project root, use that file, then delete it.
+3. If you get a timeout, split the task into smaller steps.
+4. If workFolder is set to the project path, you can use relative paths for files.
+
+          `,
+          inputSchema: {
+            type: 'object',
+            properties: {
+              prompt: {
+                type: 'string',
+                description: 'The detailed natural language prompt for Gemini to execute.',
+              },
+              workFolder: {
+                type: 'string',
+                description: 'Mandatory when using file operations or referencing any file. The working directory for the Gemini CLI execution. Must be an absolute path.',
+              },
+            },
+            required: ['prompt'],
+          },
+        });
+      }
+
+      return { tools };
+    });
 
     // Handle tool calls
     const executionTimeoutMs = 1800000; // 30 minutes timeout
@@ -241,9 +396,38 @@ export class ClaudeCodeServer {
 
       // Correctly access toolName from args.params.name
       const toolName = args.params.name;
-      if (toolName !== 'claude_code') {
-        // ErrorCode.ToolNotFound should be ErrorCode.MethodNotFound as per SDK for tools
-        throw new McpError(ErrorCode.MethodNotFound, `Tool ${toolName} not found`);
+
+      // Check if the requested tool is enabled
+      if (toolName === 'claude_code' && !this.enabledTools.claude_code) {
+        throw new McpError(ErrorCode.MethodNotFound, `Tool ${toolName} is not enabled. Use --claude_code flag to enable it.`);
+      }
+      if (toolName === 'codex_cli' && !this.enabledTools.codex_cli) {
+        throw new McpError(ErrorCode.MethodNotFound, `Tool ${toolName} is not enabled. Use --codex_cli flag to enable it.`);
+      }
+      if (toolName === 'gemini_cli' && !this.enabledTools.gemini_cli) {
+        throw new McpError(ErrorCode.MethodNotFound, `Tool ${toolName} is not enabled. Use --gemini_cli flag to enable it.`);
+      }
+
+      // Determine which CLI to use based on tool name
+      let cliPath: string;
+      let cliType: string;
+      let cliArgs: string[];
+
+      switch (toolName) {
+        case 'claude_code':
+          cliPath = this.claudeCliPath;
+          cliType = 'Claude';
+          break;
+        case 'codex_cli':
+          cliPath = this.codexCliPath;
+          cliType = 'Codex';
+          break;
+        case 'gemini_cli':
+          cliPath = this.geminiCliPath;
+          cliType = 'Gemini';
+          break;
+        default:
+          throw new McpError(ErrorCode.MethodNotFound, `Tool ${toolName} not found`);
       }
 
       // Robustly access prompt from args.params.arguments
@@ -258,7 +442,7 @@ export class ClaudeCodeServer {
       ) {
         prompt = toolArguments.prompt;
       } else {
-        throw new McpError(ErrorCode.InvalidParams, 'Missing or invalid required parameter: prompt (must be an object with a string "prompt" property) for claude_code tool');
+        throw new McpError(ErrorCode.InvalidParams, `Missing or invalid required parameter: prompt (must be an object with a string "prompt" property) for ${toolName} tool`);
       }
 
       // Determine the working directory
@@ -281,7 +465,7 @@ export class ClaudeCodeServer {
       }
 
       try {
-        debugLog(`[Debug] Attempting to execute Claude CLI with prompt: "${prompt}" in CWD: "${effectiveCwd}"`);
+        debugLog(`[Debug] Attempting to execute ${cliType} CLI with prompt: "${prompt}" in CWD: "${effectiveCwd}"`);
 
         // Print tool info on first use
         if (isFirstToolUse) {
@@ -290,25 +474,35 @@ export class ClaudeCodeServer {
           isFirstToolUse = false;
         }
 
-        const claudeProcessArgs = ['--dangerously-skip-permissions', '-p', prompt];
-        debugLog(`[Debug] Invoking Claude CLI: ${this.claudeCliPath} ${claudeProcessArgs.join(' ')}`);
+        // Build CLI arguments based on the tool type
+        // Note: Codex and Gemini CLI might have different argument formats
+        // Adjust these as needed based on actual CLI specifications
+        if (toolName === 'claude_code') {
+          cliArgs = ['--dangerously-skip-permissions', '-p', prompt];
+        } else {
+          // Assuming codex and gemini use similar argument structure
+          // Modify this based on actual CLI requirements
+          cliArgs = ['-p', prompt];
+        }
+
+        debugLog(`[Debug] Invoking ${cliType} CLI: ${cliPath} ${cliArgs.join(' ')}`);
 
         const { stdout, stderr } = await spawnAsync(
-          this.claudeCliPath, // Run the Claude CLI directly
-          claudeProcessArgs, // Pass the arguments
+          cliPath,
+          cliArgs,
           { timeout: executionTimeoutMs, cwd: effectiveCwd }
         );
 
-        debugLog('[Debug] Claude CLI stdout:', stdout.trim());
+        debugLog(`[Debug] ${cliType} CLI stdout:`, stdout.trim());
         if (stderr) {
-          debugLog('[Debug] Claude CLI stderr:', stderr.trim());
+          debugLog(`[Debug] ${cliType} CLI stderr:`, stderr.trim());
         }
 
-        // Return stdout content, even if there was stderr, as claude-cli might output main result to stdout.
+        // Return stdout content, even if there was stderr, as CLI might output main result to stdout.
         return { content: [{ type: 'text', text: stdout }] };
 
       } catch (error: any) {
-        debugLog('[Error] Error executing Claude CLI:', error);
+        debugLog(`[Error] Error executing ${cliType} CLI:`, error);
         let errorMessage = error.message || 'Unknown error';
         // Attempt to include stderr and stdout from the error object if spawnAsync attached them
         if (error.stderr) {
@@ -320,10 +514,10 @@ export class ClaudeCodeServer {
 
         if (error.signal === 'SIGTERM' || (error.message && error.message.includes('ETIMEDOUT')) || (error.code === 'ETIMEDOUT')) {
           // Reverting to InternalError due to lint issues, but with a specific timeout message.
-          throw new McpError(ErrorCode.InternalError, `Claude CLI command timed out after ${executionTimeoutMs / 1000}s. Details: ${errorMessage}`);
+          throw new McpError(ErrorCode.InternalError, `${cliType} CLI command timed out after ${executionTimeoutMs / 1000}s. Details: ${errorMessage}`);
         }
         // ErrorCode.ToolCallFailed should be ErrorCode.InternalError or a more specific execution error if available
-        throw new McpError(ErrorCode.InternalError, `Claude CLI execution failed: ${errorMessage}`);
+        throw new McpError(ErrorCode.InternalError, `${cliType} CLI execution failed: ${errorMessage}`);
       }
     });
   }

@@ -1,12 +1,12 @@
 {
-  "name": "@steipete/claude-code-mcp",
+  "name": "ask-agent-mcp",
   "version": "1.10.12",
-  "description": "Simple MCP server for Claude Code one-shot execution",
-  "author": "Peter Steinberger",
+  "description": "MCP server for AI agent CLI tools (Claude Code, Codex, Gemini)",
+  "author": "Harry",
   "license": "MIT",
   "main": "dist/server.js",
   "bin": {
-    "claude-code-mcp": "dist/server.js"
+    "ask-agent-mcp": "dist/server.js"
   },
   "scripts": {
     "build": "tsc",
@@ -34,7 +34,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/steipete/claude-code-mcp.git"
+    "url": "git+https://github.com/hksitorus/ask-agent-mcp.git"
   },
   "keywords": [
     "mcp",
@@ -45,7 +45,7 @@
     "tools"
   ],
   "bugs": {
-    "url": "https://github.com/steipete/claude-code-mcp/issues"
+    "url": "https://github.com/hksitorus/ask-agent-mcp/issues"
   },
-  "homepage": "https://github.com/steipete/claude-code-mcp#readme"
+  "homepage": "https://github.com/hksitorus/ask-agent-mcp#readme"
 }
