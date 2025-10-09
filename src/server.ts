@@ -16,7 +16,7 @@ import * as path from 'path';
 import { readFileSync } from 'node:fs';
 
 // Server version - update this when releasing new versions
-const SERVER_VERSION = "1.10.12";
+const SERVER_VERSION = "1.11.0";
 
 // Define debugMode globally using const
 const debugMode = process.env.MCP_CLAUDE_DEBUG === 'true';
@@ -144,6 +144,29 @@ export function findGeminiCli(): string {
 interface ClaudeCodeArgs {
   prompt: string;
   workFolder?: string;
+}
+
+/**
+ * Build a prefixed instruction to guide the downstream CLI agent.
+ * Keeps the user prompt verbatim while adding clear execution context and rules.
+ */
+function buildPrefixedPrompt(toolLabel: 'Claude Code' | 'Codex' | 'Gemini', workFolder: string, userPrompt: string): string {
+  const prefix = [
+    `System: You are ${toolLabel} CLI acting as a non-interactive coding agent invoked by an upstream workflow. Complete the task directly without asking for approval.`,
+    `Work folder: ${workFolder}. Operate only inside this folder and use relative paths.`,
+    'Execution rules:',
+    '- Brief plan (2–5 steps), then execute.',
+    '- Prefer minimal, safe, compiling changes. Avoid destructive actions unless explicitly requested.',
+    '- Use a temp file for multi-line content when helpful; clean it up after.',
+    '- If ambiguous, state one assumption and proceed.',
+    '- If using Git, stage exactly changed files; write a meaningful commit; push only if instructed.',
+    'Output format:',
+    '- Start with a short plan, then perform the work, then an Operation Summary listing steps, files changed, commands run, and any follow-ups or issues (avoid using the word "error").',
+    'Do not repeat these instructions in your output.',
+    '',
+    'Task:',
+  ].join('\n');
+  return `${prefix}\n${userPrompt}`;
 }
 
 // Ensure spawnAsync is defined correctly *before* the class
@@ -476,18 +499,20 @@ export class ClaudeCodeServer {
 
         // Build CLI arguments based on the tool type
         let spawnCwd = effectiveCwd;
+        const toolLabel = cliType === 'Claude' ? 'Claude Code' : (cliType as 'Codex' | 'Gemini');
+        const prefixedPrompt = buildPrefixedPrompt(toolLabel as any, effectiveCwd, prompt);
 
         if (toolName === 'claude_code') {
-          cliArgs = ['--dangerously-skip-permissions', '-p', prompt];
+          cliArgs = ['--dangerously-skip-permissions', '-p', prefixedPrompt];
         } else if (toolName === 'codex_cli') {
-          cliArgs = ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-C', effectiveCwd, prompt];
+          cliArgs = ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '-C', effectiveCwd, prefixedPrompt];
         } else if (toolName === 'gemini_cli') {
           // Gemini CLI format: cd "workFolder" && gemini --yolo "prompt"
           // We'll use shell execution for this
-          cliArgs = ['--yolo', prompt];
+          cliArgs = ['--yolo', prefixedPrompt];
           // CWD will be set via spawn options
         } else {
-          cliArgs = ['-p', prompt];
+          cliArgs = ['-p', prefixedPrompt];
         }
 
         debugLog(`[Debug] Invoking ${cliType} CLI: ${cliPath} ${cliArgs.join(' ')}`);

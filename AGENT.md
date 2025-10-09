@@ -41,7 +41,7 @@ The tool description can be found in `src/server.ts`. When asked to update the C
 
 ## Environment Variables
 
-- `CLAUDE_CLI_PATH`: Path to the Claude CLI executable
+- `CLAUDE_CLI_NAME`: Override the Claude CLI binary name or provide an absolute path. Examples: `claude`, `claude-custom`, or `/absolute/path/to/claude` (relative paths not allowed).
 - `MCP_CLAUDE_DEBUG`: Set to `true` for verbose debug logging
 
 ## Best Practices

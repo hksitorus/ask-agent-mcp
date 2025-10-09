@@ -50,7 +50,7 @@ This method is suitable if you prefer not to install the server globally or want
 
 6.  **Environment Variables for `start.sh` (Optional):**
     You can customize the server behavior by setting environment variables before running `start.sh` or by editing the `start.sh` script itself:
-    - `CLAUDE_CLI_PATH`: Set a custom absolute path to the Claude CLI executable.
+    - `CLAUDE_CLI_NAME`: Override the Claude CLI binary name (e.g. `claude`, `claude-custom`) or provide an absolute path (e.g. `/absolute/path/to/claude`). Relative paths are not allowed.
     - `MCP_CLAUDE_DEBUG`: Set to `true` to enable verbose debug logging from the MCP server.
     - `CLAUDE_CLI_TOOLS_DEFAULT`: Comma-separated list of default tools.
     - `CLAUDE_CLI_TOOLS_DANGEROUS`: Comma-separated list of tools to always enable.
